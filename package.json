@@ -6,12 +6,24 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "generate:data": "tsx scripts/generate-dataset.ts",
+    "seed:db": "tsx scripts/seed-db.ts",
+    "test": "vitest run",
+    "evals": "tsx scripts/run-evals.ts"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.147",
+    "@ai-sdk/react": "^4.0.212",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "ai": "^7.1.16",
+    "dotenv": "^18.0.10",
+    "lucide-react": "^1.94.0",
+    "mongodb": "^7.10.1",
     "next": "16.5.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
@@ -20,7 +32,10 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
+    "mongodb-memory-server": "^12.1.0",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "tsx": "^4.23.16",
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }
