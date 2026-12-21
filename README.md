@@ -44,7 +44,7 @@ Authenticated per user via `Authorization: Bearer <token>`, exposing typed Zod i
 | `cancel_order` | Cancel an order while `PLACED` or `ACCEPTED` |
 
 ### Genie Web App & Extras
-- **Streaming Chat + Tool Trace:** Powered by Gemini 2.5 Flash via the Vercel AI SDK over SSE, with collapsible tool-call traces showing latency and red `BLOCKED` badges whenever a guardrail fires.
+- **Streaming Chat + Tool Trace:** Powered by Gemini 3.5 Flash-Lite via the Vercel AI SDK over SSE, with collapsible tool-call traces showing latency and red `BLOCKED` badges whenever a guardrail fires.
 - **Multi-turn Conversations:** Handles follow-ups like `"make it two"` or `"swap the paneer for something less spicy"`, asks a single clarifying question when a request is ambiguous, and always previews the cart before waiting for confirmation.
 - **Live Order Tracking (SSE):** Real-time status updates pushed directly into chat and the Orders tab via `GET /api/orders/:id/stream`.
 - **Preference Memory:** Remembers favorite restaurants and frequent orders from past history.
@@ -146,7 +146,7 @@ Latest deterministic guardrail run (`EVAL_LIMIT=40 npm run evals`, saved in [`ev
 | Avg tool latency | **4.2 ms** |
 | LLM cost | `$0.00` (deterministic harness) |
 
-When `GEMINI_API_KEY` is configured in `.env.local`, `npm run evals` automatically switches to end-to-end multi-turn `gemini-2.5-flash` evaluation and records latency, tool usage, constraint violations, and estimated token cost.
+When `GEMINI_API_KEY` is configured in `.env.local`, `npm run evals` automatically switches to end-to-end multi-turn `gemini-3.5-flash-lite` evaluation and records latency, tool usage, constraint violations, and estimated token cost.
 
 ---
 
@@ -171,7 +171,7 @@ npm run dev       # http://localhost:3000
 | `MONGODB_URI` | Yes | MongoDB Atlas connection string |
 | `MONGODB_DB_NAME` | No | Defaults to `twiggy_genie` |
 | `GEMINI_API_KEY` | Yes (for chat & LLM evals) | Google AI Studio API key |
-| `GEMINI_MODEL` | No | Defaults to `gemini-2.5-flash` |
+| `GEMINI_MODEL` | No | Defaults to `gemini-3.5-flash-lite` |
 | `SESSION_SECRET` | Yes (prod) | Random 32+ char string for signing session cookies |
 
 ---
@@ -180,5 +180,5 @@ npm run dev       # http://localhost:3000
 - **Frontend & API:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS
 - **Database:** MongoDB Atlas (`mongodb` driver)
 - **MCP:** `@modelcontextprotocol/sdk` (Streamable HTTP) + Zod
-- **AI Agent:** Gemini 2.5 Flash via Vercel AI SDK (`ai`, `@ai-sdk/google`)
+- **AI Agent:** Gemini 3.5 Flash-Lite via Vercel AI SDK (`ai`, `@ai-sdk/google`)
 - **Testing:** Vitest + `mongodb-memory-server`

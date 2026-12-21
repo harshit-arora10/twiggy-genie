@@ -10,7 +10,7 @@ import {
 import type { UserDoc } from "./types";
 
 export const DEFAULT_GEMINI_MODEL =
-  process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
 /**
  * Builds the Vercel AI SDK tool map directly from the exact same MCP tool schemas

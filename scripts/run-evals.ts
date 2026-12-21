@@ -24,7 +24,7 @@ import type { SampleIntent } from "../src/lib/types";
 const INTENTS = sampleIntentsJson as SampleIntent[];
 const LIMIT = Number(process.env.EVAL_LIMIT || 30);
 
-// Approximate Gemini 2.5 Flash pricing (USD per 1M tokens) for honest cost estimate
+// Approximate Gemini 3.5 Flash-Lite pricing (USD per 1M tokens) for cost estimate
 const INPUT_COST_PER_M = 0.15;
 const OUTPUT_COST_PER_M = 0.6;
 
