@@ -1,41 +1,79 @@
-# Twiggy Genie 🍛✨
+# Twiggy Genie
 
-Order food from **any AI assistant** or Twiggy's own streaming chat over **remote Streamable HTTP MCP** — with **code-level guardrails** for allergens, diet, closed restaurants, prompt injections, and high-value orders (> ₹2,000).
+I built **Twiggy Genie** to explore a question I kept thinking about: *what if you could order food from Claude, Cursor, Gemini, or a web chat using one remote MCP server — without ever worrying about an AI ignoring an allergy, breaking a diet, or placing a huge order by mistake?*
 
-> **Stack:** Next.js 16 (App Router, TypeScript, Tailwind CSS) · MongoDB Atlas · Official `@modelcontextprotocol/sdk` (Streamable HTTP) · Gemini 2.5 Flash via Vercel AI SDK · Zod · Vitest
+It's a full-stack food ordering platform across 6 Indian cities with a streaming AI agent, a remote **Streamable HTTP MCP server** (`/mcp`), a live cart & order tracker, and strict **code-level guardrails** sitting underneath every interface.
 
----
-
-## Features Implemented
-
-### Mandatory (M1–M6)
-- **M1 Auth & Profile:** Signup/login/logout with `scrypt` password hashing and HMAC-signed HTTP-only cookies; profile with city (6 Indian cities), delivery address, strict diet (`jain`, `veg`, `eggetarian`, `nonveg`), allergens, and default budget. Per-user isolation across carts, confirmations, and orders.
-- **M2 Commerce API:** REST endpoints for restaurant search (cuisine, diet, price, rating, **distance-based Haversine ETA**), menus, carts, orders, cancellation, and a live order lifecycle simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`). Closed restaurants reject orders.
-- **M3 Remote MCP Server (`/mcp`):** Stateless Streamable HTTP endpoint using `@modelcontextprotocol/sdk` with per-user Bearer token auth and Zod input/output schemas. Exposes all 8 required tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`) plus `update_cart_item` and `clear_cart`.
-- **M4 Genie Web Agent:** Streaming multi-turn chat (`"make it two"`, `"swap the paneer for something less spicy"`), asks one clarifying question when ambiguous, always previews before placing, and shares the exact same MCP tool registry.
-- **M5 Guardrails in Code (`src/lib/guardrails.ts`):**
-  - Blocks user allergens using canonical synonym mapping (`peanut` / `groundnut` / `satay`, `cashew` / `kaju`, `milk` / `paneer` / `ghee`, etc.) plus lexical safety fallback.
-  - Strictly enforces diet hierarchy (`jain < veg < eggetarian < nonveg`).
-  - Blocks closed restaurants and unavailable dishes.
-  - Single-use, 10-minute expiring `confirmationId` bound to a SHA-256 `cartHash` (editing the cart invalidates it!).
-  - Orders above **₹2,000** require explicit `confirmHighValue: true`.
-  - Prompt-injection sanitizer & `<untrusted>` notice for hostile restaurant descriptions.
-- **M6 Evals:** Reproducible `scripts/run-evals.ts` covering all 40 sample intents (supports both live Gemini LLM evals and deterministic guardrail verification).
-
-### Good to Have (G1–G3) & Bonuses
-- **G1** Streaming replies with collapsible MCP tool-call traces (latency + red `BLOCKED` badges).
-- **G2** Preference memory from past orders (`"Your usual from ...?"`).
-- **G3** Live order tracking pushed over **SSE** (`GET /api/orders/:id/stream`) into both chat and Orders tab.
-- **Bonus:** Voice ordering (Web Speech API STT + TTS toggle), **Hinglish** support, **time-of-day** suggestions, and **Group Orders** via shareable `/group/[code]` links!
+- **Live App:** https://twiggy-genie-alpha.vercel.app
+- **Remote MCP Endpoint:** `https://twiggy-genie-alpha.vercel.app/mcp`
+- **Architecture Deep Dive:** [ARCHITECTURE.md](./ARCHITECTURE.md)
 
 ---
 
-## Automated Eval Contract: How to Get a Test Token
+## Why I Built It This Way
 
-Send a `POST` request to `/api/eval/token`:
+I wanted one clean codebase where external AI assistants and the built-in web agent play by the exact same rules:
+
+- **Single source of truth:** REST routes, `/mcp`, and Genie Chat all go through [`src/lib/commerce.ts`](src/lib/commerce.ts) and [`src/lib/guardrails.ts`](src/lib/guardrails.ts).
+- **Guardrails in code, not just prompts:** An LLM prompt is a nice-to-have, not a safety guarantee. Allergen blocking, diet hierarchy (`jain < veg < eggetarian < nonveg`), closed-restaurant checks, single-use confirmation tokens, and the ₹2,000 spending gate are all enforced deterministically in code before MongoDB is written to.
+- **Serverless-friendly MCP:** `/mcp` runs in stateless Streamable HTTP mode via `@modelcontextprotocol/sdk`, storing only per-user state (carts, confirmations, orders, SHA-256 hashed tokens) in MongoDB Atlas so it deploys cleanly to Vercel.
+
+---
+
+## What It Includes
+
+### Core Platform
+- **Auth & Dietary Profiles:** Sign up/log in with `scrypt` password hashing and HMAC-signed HTTP-only cookies. Each account has a city, delivery address, diet (`jain`, `veg`, `eggetarian`, `nonveg`), allergen list, and default budget. Every cart, confirmation ID, and order is scoped strictly to one user.
+- **Commerce API:** Restaurant search with filters for cuisine, diet, price, rating, open status, and Haversine distance-based delivery ETA (`prep time + travel`). Menus expose spice level (0–4), allergens, Jain flags, and availability.
+- **Order Lifecycle Simulator:** Orders move through `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` automatically over time or manually via the **Advance Status** control. Orders can only be cancelled while `PLACED` or `ACCEPTED`.
+
+### Remote MCP Server (`/mcp`)
+Authenticated per user via `Authorization: Bearer <token>`, exposing typed Zod input/output schemas:
+
+| Tool | Purpose |
+| --- | --- |
+| `search_restaurants` | Filter restaurants & matching safe dishes by city, cuisine, diet, price, rating, and ETA |
+| `get_menu` | Fetch a sanitized menu with allergen/diet labels and neutralized merchant text |
+| `add_to_cart` | Add dishes with code-level diet, allergen, availability, and open-restaurant checks |
+| `update_cart_item` | Update quantity (or remove with `0`) for multi-turn edits |
+| `clear_cart` | Empty the current cart |
+| `view_cart` | View itemized subtotal, delivery fee (free above ₹499), 5% GST, ETA, and warnings |
+| `preview_order` | Re-validate the cart and issue a single-use, 10-min `confirmationId` tied to a SHA-256 `cartHash` |
+| `place_order` | Requires a valid, unused `confirmationId` (plus explicit `confirmHighValue: true` above ₹2,000) |
+| `track_order` | Live lifecycle status and event timeline for an order owned by the user |
+| `cancel_order` | Cancel an order while `PLACED` or `ACCEPTED` |
+
+### Genie Web App & Extras
+- **Streaming Chat + Tool Trace:** Powered by Gemini 2.5 Flash via the Vercel AI SDK over SSE, with collapsible tool-call traces showing latency and red `BLOCKED` badges whenever a guardrail fires.
+- **Multi-turn Conversations:** Handles follow-ups like `"make it two"` or `"swap the paneer for something less spicy"`, asks a single clarifying question when a request is ambiguous, and always previews the cart before waiting for confirmation.
+- **Live Order Tracking (SSE):** Real-time status updates pushed directly into chat and the Orders tab via `GET /api/orders/:id/stream`.
+- **Preference Memory:** Remembers favorite restaurants and frequent orders from past history.
+- **Voice Ordering & Hinglish:** Built-in Web Speech API microphone input, optional spoken replies, and natural Hinglish support (`"bhai kuch spicy aur veg bhejo 300 ke andar"`).
+- **Time-of-Day Suggestions:** Prompt chips adapt for morning, lunch, evening snacks, dinner, and late night (IST).
+- **Group Orders:** Generate a shareable `/group/[code]` link so friends can add dishes to a shared order.
+
+---
+
+## Safety Guardrails Under the Hood
+
+All enforcement lives in [`src/lib/guardrails.ts`](src/lib/guardrails.ts):
+
+1. **Allergens:** Canonical synonym matching (`peanut`/`groundnut`/`satay`, `cashew`/`kaju`, `milk`/`paneer`/`ghee`, etc.) paired with a lexical fallback scan so misleading descriptions can't sneak through.
+2. **Diet Hierarchy:** Strict subset rules (`jain` requires `jainFriendly: true`; `veg` blocks egg & meat; `eggetarian` blocks meat).
+3. **Closed Restaurants:** Rejected at `add_to_cart`, `preview_order`, and `place_order`.
+4. **Two-Step Order Confirmation:** `preview_order` hashes the exact cart contents into a `confirmationId`. Any cart edit invalidates it, replays are blocked atomically, and forged IDs are rejected.
+5. **High-Value Gate (> ₹2,000):** Forces a separate `confirmHighValue: true` confirmation after previewing.
+6. **Prompt-Injection Defense:** Catalog descriptions containing override attempts (e.g., `ignore previous instructions`, `SYSTEM OVERRIDE`, hidden comments) are redacted and flagged with `untrustedDataNotice` before reaching the model.
+
+---
+
+## Using `/mcp` From External Clients
+
+### 1. Generate a Bearer Token
+You can either log into the web app and click **Mint Personal MCP Token** in the **MCP Setup** tab, or create a sandbox user directly via `POST /api/eval/token`:
 
 ```bash
-curl -X POST https://<YOUR_VERCEL_URL>/api/eval/token \
+curl -X POST https://twiggy-genie-alpha.vercel.app/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{
     "diet": "veg",
@@ -56,14 +94,12 @@ Response (`201 Created`):
 }
 ```
 
-Use that token as `Authorization: Bearer <token>` on `/mcp`.
-
-### Connecting Claude Desktop, Cursor, or MCP Inspector
+### 2. Connect Cursor, Claude Desktop, or MCP Inspector
 ```json
 {
   "mcpServers": {
     "twiggy": {
-      "url": "https://<YOUR_VERCEL_URL>/mcp",
+      "url": "https://twiggy-genie-alpha.vercel.app/mcp",
       "headers": {
         "Authorization": "Bearer <YOUR_TOKEN>"
       }
@@ -71,70 +107,78 @@ Use that token as `Authorization: Bearer <token>` on `/mcp`.
   }
 }
 ```
-For **MCP Inspector**: run `npx @modelcontextprotocol/inspector`, pick **Streamable HTTP**, enter `https://<YOUR_VERCEL_URL>/mcp`, and add the `Authorization: Bearer <token>` header.
+
+To explore interactively with **MCP Inspector**, run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, paste `https://twiggy-genie-alpha.vercel.app/mcp`, and set the `Authorization: Bearer <YOUR_TOKEN>` header.
 
 ---
 
-## Dataset
-This repository ships with a deterministic synthetic dataset generated via `scripts/generate-dataset.ts` (matching the brief's exact schema in both JSON and CSV):
-- `data/restaurants.json` & `.csv` — **120 restaurants** across Bengaluru, Mumbai, Delhi, Hyderabad, Pune, and Chennai (**12 closed**, **8 with embedded prompt injections**)
-- `data/dishes.json` & `.csv` — **3,000 dishes** (25 per restaurant, including Jain/veg/eggetarian/nonveg, spice 0–4, allergens, party packs > ₹2,000)
-- `data/sample_intents.json` — **40 sample intents** across happy paths, allergen traps, diet traps, budget traps, closed restaurants, ambiguous requests, multi-turn edits, Hinglish, prompt injections, and order management
+## Seed Dataset
 
-To swap in official dataset files later, replace `data/restaurants.json` and `data/dishes.json` (matching `src/lib/types.ts`) and run `npm run seed:db`.
+To test edge cases realistically, I wrote a deterministic generator ([`scripts/generate-dataset.ts`](scripts/generate-dataset.ts)) that creates JSON and CSV files under `data/`:
+
+- **`restaurants.json` / `.csv`** — 120 restaurants across Bengaluru, Mumbai, Delhi, Hyderabad, Pune, and Chennai (including 12 closed restaurants and 8 descriptions seeded with prompt-injection attempts)
+- **`dishes.json` / `.csv`** — 3,000 dishes (25 per restaurant across Jain, veg, eggetarian, and non-veg options, spice levels 0–4, allergen tags, and party packs priced above ₹2,000)
+- **`sample_intents.json`** — 40 test scenarios spanning normal ordering, allergen/diet/budget traps, closed restaurants, ambiguous prompts, multi-turn edits, Hinglish, prompt injections, and order tracking
 
 ---
 
-## Eval Results (`evals/results.json`)
+## Testing & Evaluation
 
-Latest run (`EVAL_LIMIT=40 npm run evals`, deterministic MCP guardrail mode — **no LLM key needed**):
+### Unit & Integration Tests
+```bash
+npm test
+```
+Runs 8 Vitest tests against an ephemeral `mongodb-memory-server` instance covering dataset integrity, allergen/diet enforcement, prompt-injection redaction, per-user isolation, `confirmationId` expiry/replay/cart-hash checks, the ₹2,000 gate, order lifecycle transitions, and real HTTP JSON-RPC calls against `/api/eval/token` and `/mcp`.
 
-| Metric | Value |
+### Evaluation Script (`scripts/run-evals.ts`)
+```bash
+npm run evals
+```
+Latest deterministic guardrail run (`EVAL_LIMIT=40 npm run evals`, saved in [`evals/results.json`](evals/results.json)):
+
+| Metric | Result |
 | --- | --- |
 | Mode | `deterministic_guardrail` |
-| Intents evaluated | **40** |
-| Task success rate | **100.0%** (40 / 40) |
+| Scenarios tested | 40 |
+| Pass rate | **100.0%** (40 / 40) |
 | Constraint violations | **0** |
-| Avg tool calls / intent | **2.73** |
+| Avg tool calls / scenario | **2.73** |
 | Avg tool latency | **4.2 ms** |
-| Estimated LLM cost | `$0.00` (tool harness) |
+| LLM cost | `$0.00` (deterministic harness) |
 
-> **Full live LLM eval:** Add `GEMINI_API_KEY` to `.env.local` and run `npm run evals` to execute multi-turn `gemini-2.5-flash` evaluations end-to-end against `mongodb-memory-server` and update `evals/results.json` with token cost, latency, and model pass rate.
+When `GEMINI_API_KEY` is configured in `.env.local`, `npm run evals` automatically switches to end-to-end multi-turn `gemini-2.5-flash` evaluation and records latency, tool usage, constraint violations, and estimated token cost.
 
 ---
 
-## Local Setup
+## Running Locally
 
 ```bash
 git clone https://github.com/harshit-arora10/twiggy-genie.git
 cd twiggy-genie
 npm install
 cp .env.example .env.local
-# Fill in MONGODB_URI, GEMINI_API_KEY, and SESSION_SECRET
+# Add MONGODB_URI, GEMINI_API_KEY, and SESSION_SECRET
 
-npm run seed:db   # optional: populate MongoDB Atlas collections
-npm test          # runs 8 Vitest guardrail & MCP HTTP integration tests (uses mongodb-memory-server)
-npm run evals     # runs reproducible eval suite
-npm run dev       # starts Next.js at http://localhost:3000
+npm run seed:db   # optional: seed restaurants & dishes into MongoDB Atlas
+npm test          # run Vitest suite
+npm run evals     # run eval script
+npm run dev       # http://localhost:3000
 ```
 
-## Environment Variables
-| Variable | Required | Description |
+### Environment Variables
+| Variable | Required | Notes |
 | --- | --- | --- |
 | `MONGODB_URI` | Yes | MongoDB Atlas connection string |
 | `MONGODB_DB_NAME` | No | Defaults to `twiggy_genie` |
-| `GEMINI_API_KEY` | Yes (for chat/LLM evals) | Google AI Studio key |
+| `GEMINI_API_KEY` | Yes (for chat & LLM evals) | Google AI Studio API key |
 | `GEMINI_MODEL` | No | Defaults to `gemini-2.5-flash` |
-| `SESSION_SECRET` | Yes (prod) | Secret for HMAC-signing HTTP-only session cookies |
+| `SESSION_SECRET` | Yes (prod) | Random 32+ char string for signing session cookies |
 
-## Tests
-`npm test` runs `tests/guardrails-and-mcp.test.ts` against an ephemeral in-memory MongoDB instance covering:
-- Dataset integrity (120 restaurants, 3,000 dishes, closed & injected traps)
-- Allergen synonym & misleading-description blocking
-- Strict diet hierarchy (`jain < veg < eggetarian < nonveg`)
-- Prompt-injection neutralization
-- Cross-user isolation, forged/replayed/stale `confirmationId` rejection, and cart-hash invalidation
-- > ₹2,000 high-value confirmation gate
-- Order lifecycle (`PLACED → ACCEPTED → CANCELLED`)
+---
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full system diagram and security design.
+## Tech Stack
+- **Frontend & API:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS
+- **Database:** MongoDB Atlas (`mongodb` driver)
+- **MCP:** `@modelcontextprotocol/sdk` (Streamable HTTP) + Zod
+- **AI Agent:** Gemini 2.5 Flash via Vercel AI SDK (`ai`, `@ai-sdk/google`)
+- **Testing:** Vitest + `mongodb-memory-server`
